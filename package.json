@@ -1,0 +1,62 @@
+{
+  "name": "transcreve",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Transcreva videos de qualquer plataforma com Whisper local e refinamento por IA",
+  "author": "night02",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/night02/transcreve.git"
+  },
+  "main": "main.js",
+  "scripts": {
+    "dev": "electron .",
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "build": {
+    "appId": "com.night.transcreve",
+    "productName": "Transcreve",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!**/.venv/**",
+      "!**/dist/**",
+      "!**/*.log",
+      "!**/.git/**",
+      "!**/jobs/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

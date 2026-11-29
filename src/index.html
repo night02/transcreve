@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transcreve</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">T</div>
+        <div>
+          <strong>Transcreve</strong>
+          <small>vídeo → texto + legenda</small>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="new"><span>＋</span> Nova transcrição</button>
+        <button class="nav-item" data-view="history"><span>◷</span> Histórico <em id="historyCount">0</em></button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button class="nav-item" id="updateButton" hidden><span>↻</span> <span id="updateLabel">Atualização disponível</span></button>
+        <button class="nav-item" id="settingsToggle"><span>⚙</span> Configurações</button>
+        <div class="health" id="health">Verificando ferramentas...</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="viewTitle">Nova transcrição</h1>
+          <p id="viewSubtitle">Cole o link de um vídeo e receba a transcrição completa.</p>
+        </div>
+        <div class="top-actions" id="topActions"></div>
+      </header>
+
+      <section class="view" id="view-new">
+        <div class="card input-card">
+          <label class="field-label" for="url">Link do vídeo</label>
+          <div class="input-row">
+            <input id="url" type="url" spellcheck="false" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+            <button id="submit" class="btn primary">Transcrever</button>
+          </div>
+          <p class="hint">Funciona com YouTube, TikTok, Instagram, Vimeo, X e centenas de outros sites.</p>
+          <p class="error" id="formError" hidden></p>
+        </div>
+
+        <details class="card settings" id="settingsPanel">
+          <summary>Configurações avançadas</summary>
+          <div class="settings-grid">
+            <label class="field">
+              <span>Modelo Whisper</span>
+              <select id="whisperModel">
+                <option value="tiny">Tiny — rápido, menos preciso</option>
+                <option value="base">Base — rápido e razoável</option>
+                <option value="small">Small — recomendado</option>
+                <option value="medium">Medium — mais preciso, mais lento</option>
+                <option value="large-v3">Large v3 — máxima precisão, bem lento</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Idioma do vídeo</span>
+              <select id="language">
+                <option value="pt">Português</option>
+                <option value="auto">Detectar automaticamente</option>
+                <option value="en">Inglês</option>
+                <option value="es">Espanhol</option>
+                <option value="fr">Francês</option>
+                <option value="de">Alemão</option>
+                <option value="it">Italiano</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Modelo da IA (refinamento)</span>
+              <select id="aiModel">
+                <option value="opencode/big-pickle">Big Pickle (gratuito)</option>
+                <option value="opencode/deepseek-v4.1-flash-free">DeepSeek V4.1 Flash Free</option>
+                <option value="opencode/hy4-flash-free">HY4 Flash Free</option>
+                <option value="opencode/nemotron-3.5-lightning-free">Nemotron Lightning Free</option>
+                <option value="opencode/seaglass-alpha-free">Seaglass Alpha Free</option>
+                <option value="opencode/gemini-4-neon">Gemini 4 Neon (pago)</option>
+                <option value="opencode/gpt-6.2-sol">GPT-6.2 Sol (pago)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Cookies para sites com login</span>
+              <select id="browserCookies">
+                <option value="none">Nenhum</option>
+                <option value="chrome">Chrome</option>
+                <option value="edge">Edge</option>
+                <option value="firefox">Firefox</option>
+                <option value="brave">Brave</option>
+              </select>
+            </label>
+            <label class="toggle-field">
+              <input type="checkbox" id="aiEnabled" checked>
+              <span>Refinar texto com IA (pontuação e erros)</span>
+            </label>
+            <label class="toggle-field">
+              <input type="checkbox" id="keepAudio">
+              <span>Manter arquivos de áudio baixados</span>
+            </label>
+            <label class="field">
+              <span>Caminho do ffmpeg (opcional)</span>
+              <input type="text" id="ffmpegPath" placeholder="Usar o ffmpeg do PATH">
+            </label>
+            <label class="field">
+              <span>Caminho do OpenCode CLI (opcional)</span>
+              <input type="text" id="opencodePath" placeholder="Detectar automaticamente">
+            </label>
+          </div>
+          <div class="settings-actions">
+            <button class="btn ghost" id="saveSettings">Salvar configurações</button>
+            <button class="btn ghost" id="checkTools">Verificar ferramentas</button>
+          </div>
+        </details>
+
+        <div class="card progress-card" id="progressCard" hidden>
+          <div class="progress-head">
+            <div>
+              <strong id="progressTitle">Processando...</strong>
+              <p id="progressMessage">Preparando...</p>
+            </div>
+            <div class="progress-right">
+              <span id="progressPercent">0%</span>
+              <button class="btn danger small" id="cancelButton">Cancelar</button>
+            </div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="steps">
+            <span data-step="title">Info</span>
+            <span data-step="download">Download</span>
+            <span data-step="convert">Áudio</span>
+            <span data-step="whisper">Transcrição</span>
+            <span data-step="ai">IA</span>
+            <span data-step="files">Arquivos</span>
+          </div>
+          <details class="logs"><summary>Detalhes técnicos</summary><pre id="progressLog"></pre></details>
+        </div>
+
+        <div class="card result-card" id="resultCard" hidden>
+          <div class="result-head">
+            <div class="result-title">
+              <strong id="resultTitle">Transcrição</strong>
+              <p id="resultMeta"></p>
+            </div>
+            <div class="result-actions">
+              <button class="btn ghost small" id="copyAll">Copiar tudo</button>
+              <button class="btn ghost small" id="downloadSrt">.srt</button>
+              <button class="btn ghost small" id="downloadTxt">.txt</button>
+              <button class="btn ghost small" id="downloadMd">.md</button>
+              <button class="btn ghost small" id="openFolder">Abrir pasta</button>
+            </div>
+          </div>
+          <div class="transcript-toolbar">
+            <input type="search" id="search" placeholder="Buscar na transcrição..." autocomplete="off">
+            <span id="searchCount"></span>
+          </div>
+          <div class="transcript" id="transcript"></div>
+          <p class="hint">O texto de cada trecho pode ser editado. Os downloads usam o que estiver na tela.</p>
+        </div>
+
+        <div class="empty" id="emptyState">
+          <div class="empty-icon">↥</div>
+          <h2>Cole um link para começar</h2>
+          <p>A transcrição completa aparece aqui com horários, e você pode baixar em .srt, .txt ou .md.</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-history" hidden>
+        <div class="history-list" id="historyList"></div>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
