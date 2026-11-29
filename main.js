@@ -6,8 +6,9 @@ const crypto = require('node:crypto');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const {
-  app, BrowserWindow, ipcMain, dialog, shell, clipboard, autoUpdater,
+  app, BrowserWindow, ipcMain, dialog, shell, clipboard,
 } = require('electron');
+const { autoUpdater } = require('electron-updater');
 
 const {
   ensureDir, readJson, writeJson, createCancelToken, makeLineReader,
@@ -83,7 +84,7 @@ function runSetupCommand(command, args, onMessage) {
 
 let pythonRuntimePromise = null;
 
-function ensurePythonRuntime(onMessage) {
+function ensurePythonRuntime(onMessage = () => {}) {
   if (!app.isPackaged) return Promise.resolve(pythonBin(appDir));
   if (pythonRuntimePromise) return pythonRuntimePromise;
 
@@ -92,7 +93,12 @@ function ensurePythonRuntime(onMessage) {
     const venv = path.join(base, 'venv');
     const executable = path.join(venv, 'Scripts', 'python.exe');
     const marker = path.join(base, 'venv-ok');
-    if (fs.existsSync(executable) && fs.existsSync(marker)) {
+    const requirementsHash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(path.join(appDir, 'requirements.txt')))
+      .digest('hex');
+    if (fs.existsSync(executable) && fs.existsSync(marker)
+      && fs.readFileSync(marker, 'utf8').trim() === requirementsHash) {
       setPythonBin(executable);
       return executable;
     }
@@ -109,7 +115,7 @@ function ensurePythonRuntime(onMessage) {
       ['-m', 'pip', 'install', '-r', path.join(appDir, 'requirements.txt')],
       onMessage,
     );
-    fs.writeFileSync(marker, 'ok');
+    fs.writeFileSync(marker, requirementsHash);
     setPythonBin(executable);
     return executable;
   })().catch((error) => {
