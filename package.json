@@ -13,7 +13,9 @@
     "dev": "electron .",
     "start": "electron .",
     "dist": "electron-builder --win --publish never",
-    "release": "electron-builder --win --publish always"
+    "release": "electron-builder --win --publish always",
+    "finalize-release": "node scripts/finalize-release.js",
+    "release:full": "npm run release && npm run finalize-release"
   },
   "build": {
     "appId": "com.night.transcreve",

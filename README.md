@@ -46,11 +46,12 @@ Na primeira transcrição o Whisper baixa o modelo escolhido (~150 MB no `base`,
 ## Build, instalador e auto-update
 
 ```bat
-npm run dist       # gera dist/Transcreve Setup 1.0.0.exe (sem publicar)
-npm run release    # gera e publica no GitHub Releases (requer GH_TOKEN)
+npm run dist          # gera dist/Transcreve Setup <versão>.exe (sem publicar)
+npm run release       # gera e publica no GitHub Releases (requer GH_TOKEN)
+npm run release:full  # publica e finaliza o release automaticamente
 ```
 
-O instalador é NSIS (x64). O `electron-updater` verifica o GitHub Releases ao abrir o app, baixa a atualização em segundo plano e mostra um botão na barra lateral para reiniciar e instalar. A publicação usa o remote `origin` do repositório para descobrir `owner/repo`.
+O instalador é NSIS (x64). O `electron-updater` verifica o GitHub Releases ao abrir o app, baixa a atualização em segundo plano e mostra um botão na barra lateral para reiniciar e instalar. A publicação usa o remote `origin` do repositório para descobrir `owner/repo`. O script `scripts/finalize-release.js` publica o rascunho correto e anexa o `.blockmap` (o electron-builder às vezes cria dois rascunhos).
 
 No primeiro uso do instalador, o app cria um venv em `%APPDATA%\transcreve\runtime\venv` e instala `faster-whisper`, `yt-dlp` e `av` de `requirements.txt`. Por isso o Python 3.10+ precisa estar no PATH da máquina.
 
