@@ -1,6 +1,6 @@
 {
   "name": "transcreve",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "Transcreva videos de qualquer plataforma com Whisper local e refinamento por IA",
   "author": "night02",
