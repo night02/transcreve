@@ -2,6 +2,7 @@
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const repo = 'night02/transcreve';
@@ -15,7 +16,7 @@ function ghJson(args) {
 }
 
 function ghRun(args) {
-  execFileSync(gh, args, { encoding: 'utf8', cwd: root, stdio: 'inherit' });
+  return execFileSync(gh, args, { encoding: 'utf8', cwd: root });
 }
 
 const releases = ghJson(['api', `repos/${repo}/releases`]);
@@ -44,9 +45,13 @@ if (complete.draft) {
   ghRun(['api', '-X', 'PATCH', `repos/${repo}/releases/${complete.id}`, '-f', 'draft=false']);
 }
 
-const blockmap = path.join(root, 'dist', `Transcreve-Setup-${version}.exe.blockmap`);
-if (fs.existsSync(blockmap)) {
-  ghRun(['release', 'upload', tag, blockmap, '--repo', repo, '--clobber']);
+const localBlockmap = path.join(root, 'dist', `Transcreve Setup ${version}.exe.blockmap`);
+if (fs.existsSync(localBlockmap)) {
+  const uploadName = `Transcreve-Setup-${version}.exe.blockmap`;
+  const uploadedBlockmap = path.join(os.tmpdir(), uploadName);
+  fs.copyFileSync(localBlockmap, uploadedBlockmap);
+  ghRun(['release', 'upload', tag, uploadedBlockmap, '--repo', repo, '--clobber']);
+  fs.unlinkSync(uploadedBlockmap);
 }
 
 const finalRelease = ghJson(['api', `repos/${repo}/releases/tags/${tag}`]);
