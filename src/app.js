@@ -134,6 +134,19 @@ function wordDiff(original, corrected) {
 }
 
 function populateSettings(settings) {
+  const defaults = {
+    whisperModel: 'small',
+    beamSize: 2,
+    language: 'pt',
+    aiModel: 'opencode/big-pickle',
+    browserCookies: 'none',
+    translateTo: '',
+    chunkMinutes: 15,
+    retentionDays: 30,
+    maxJobs: 50,
+    ffmpegPath: '',
+    opencodePath: '',
+  };
   const fields = [
     'whisperModel', 'beamSize', 'language', 'aiModel', 'browserCookies',
     'aiEnabled', 'diarize', 'translateTo', 'chunkMinutes',
@@ -143,7 +156,7 @@ function populateSettings(settings) {
     const element = $(key);
     if (!element) continue;
     if (element.type === 'checkbox') element.checked = Boolean(settings[key]);
-    else element.value = settings[key] || '';
+    else element.value = String(settings[key] ?? defaults[key] ?? '');
   }
 }
 
