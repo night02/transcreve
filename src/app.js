@@ -410,6 +410,10 @@ async function showResult(job) {
   if (hasAudio) {
     player.src = window.api.audioUrl(detail.id);
     player.currentTime = 0;
+    $('playerSeek').value = '0';
+    $('playerCurrent').textContent = '00:00';
+    $('playerTotal').textContent = '00:00';
+    $('playerPlay').textContent = '▶';
   } else {
     player.removeAttribute('src');
     player.load();
@@ -426,6 +430,23 @@ async function showResult(job) {
   $('resultCard').hidden = false;
   $('emptyState').hidden = true;
   $('progressCard').hidden = true;
+}
+
+function updatePlayerControls() {
+  const player = $('player');
+  const duration = Number.isFinite(player.duration) ? player.duration : 0;
+  $('playerPlay').textContent = player.paused ? '▶' : '❚❚';
+  $('playerCurrent').textContent = formatShortTime(player.currentTime);
+  $('playerTotal').textContent = duration ? formatShortTime(duration) : '00:00';
+  if (document.activeElement !== $('playerSeek')) {
+    $('playerSeek').value = duration
+      ? String(Math.min(100, (player.currentTime / duration) * 100))
+      : '0';
+  }
+  const volume = Math.round(player.volume * 100);
+  $('volumeSlider').value = String(volume);
+  $('volumeValue').textContent = `${volume}%`;
+  $('volumeIcon').textContent = player.muted || volume === 0 ? '🔇' : '🔊';
 }
 
 function highlightCurrentSegment() {
@@ -709,7 +730,46 @@ async function init() {
     $('diffToggle').textContent = state.showDiff ? 'Ocultar diff' : 'Ver diff da IA';
     renderDiff();
   });
-  $('player').addEventListener('timeupdate', highlightCurrentSegment);
+  const player = $('player');
+  player.volume = 0.8;
+  player.addEventListener('loadedmetadata', updatePlayerControls);
+  player.addEventListener('timeupdate', () => {
+    highlightCurrentSegment();
+    updatePlayerControls();
+  });
+  player.addEventListener('play', updatePlayerControls);
+  player.addEventListener('pause', updatePlayerControls);
+  player.addEventListener('ended', updatePlayerControls);
+
+  $('playerPlay').addEventListener('click', async () => {
+    if (!player.src) {
+      toast('Áudio indisponível. Ative "Manter áudio" nas configurações.', 6000);
+      return;
+    }
+    if (!player.paused) {
+      player.pause();
+      return;
+    }
+    try {
+      await player.play();
+    } catch {
+      toast('Não foi possível reproduzir o áudio.');
+    }
+  });
+  $('playerSeek').addEventListener('input', (event) => {
+    if (!player.src || !Number.isFinite(player.duration)) return;
+    player.currentTime = (Number(event.target.value) / 100) * player.duration;
+    $('playerCurrent').textContent = formatShortTime(player.currentTime);
+  });
+  $('volumeSlider').addEventListener('input', (event) => {
+    player.volume = Number(event.target.value) / 100;
+    player.muted = false;
+    updatePlayerControls();
+  });
+  $('volumeIcon').addEventListener('click', () => {
+    player.muted = !player.muted;
+    updatePlayerControls();
+  });
   $('openFolder').addEventListener('click', async () => {
     if (state.currentJob) await window.api.openFolder(state.currentJob.id);
   });

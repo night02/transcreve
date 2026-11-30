@@ -160,9 +160,19 @@ input[type="url"], input[type="search"], textarea { width: 100%; }
 .result-title strong { font-size: 17px; display: block; }
 .result-title p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 .result-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.player-row { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 10px 12px; background: #0b1118; border-radius: 9px; }
-.player-row audio { flex: 1; min-width: 0; height: 38px; }
-.player-row span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.player-row { display: flex; flex-direction: column; gap: 9px; margin-top: 16px; padding: 12px 14px; background: #0b1118; border: 1px solid var(--border); border-radius: 9px; }
+.player-row audio { display: none; }
+.player-row > span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.player-controls { display: flex; align-items: center; gap: 12px; }
+.player-play { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-2); color: var(--accent); font-size: 14px; cursor: pointer; }
+.player-play:hover { filter: brightness(1.15); }
+.player-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 40px; text-align: center; }
+.player-seek { flex: 1; min-width: 80px; }
+.player-seek, .volume-slider { height: 20px; cursor: pointer; accent-color: var(--accent); }
+.player-volume { display: flex; align-items: center; gap: 9px; padding-left: 14px; margin-left: 2px; border-left: 1px solid var(--border); }
+.volume-icon { font-size: 16px; line-height: 1; cursor: pointer; user-select: none; }
+.volume-slider { width: 120px; }
+.volume-value { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
 .transcript-toolbar { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; }
 .transcript-toolbar input { flex: 1; }
 #searchCount { color: var(--muted); font-size: 12px; white-space: nowrap; }
