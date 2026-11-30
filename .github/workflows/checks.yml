@@ -1,0 +1,36 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Checar JavaScript
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check src/app.js
+          node --check lib/util.js
+          node --check lib/whisper.js
+          node --check scripts/finalize-release.js
+
+      - name: Checar Python
+        run: python -m py_compile python/transcribe.py

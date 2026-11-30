@@ -23,7 +23,7 @@
       </nav>
 
       <div class="sidebar-bottom">
-        <button class="nav-item" id="updateButton" hidden><span>↻</span> <span id="updateLabel">Atualização disponível</span></button>
+        <button class="nav-item" id="updateButton"><span>↻</span> <span id="updateLabel">Verificar atualizações</span></button>
         <button class="nav-item" id="settingsToggle"><span>⚙</span> Configurações</button>
         <div class="health" id="health">Verificando ferramentas...</div>
       </div>
@@ -33,19 +33,20 @@
       <header class="topbar">
         <div>
           <h1 id="viewTitle">Nova transcrição</h1>
-          <p id="viewSubtitle">Cole o link de um vídeo e receba a transcrição completa.</p>
+          <p id="viewSubtitle">Cole um link ou solte um arquivo e receba a transcrição completa.</p>
         </div>
         <div class="top-actions" id="topActions"></div>
       </header>
 
       <section class="view" id="view-new">
         <div class="card input-card">
-          <label class="field-label" for="url">Link do vídeo</label>
+          <label class="field-label" for="url">Link do vídeo ou arquivo local</label>
           <div class="input-row">
-            <input id="url" type="url" spellcheck="false" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+            <input id="url" type="text" spellcheck="false" placeholder="https://... ou C:\videos\palestra.mp4" autocomplete="off">
+            <button id="fileButton" class="btn ghost" title="Escolher arquivo de vídeo ou áudio">📁 Arquivo</button>
             <button id="submit" class="btn primary">Transcrever</button>
           </div>
-          <p class="hint">Funciona com YouTube, TikTok, Instagram, Vimeo, X e centenas de outros sites.</p>
+          <p class="hint">Cole um link (YouTube, TikTok, Instagram, Vimeo, X...) ou arraste um arquivo de vídeo/áudio para a janela.</p>
           <p class="error" id="formError" hidden></p>
         </div>
 
@@ -166,7 +167,7 @@
 
         <div class="empty" id="emptyState">
           <div class="empty-icon">↥</div>
-          <h2>Cole um link para começar</h2>
+          <h2>Cole um link ou solte um arquivo</h2>
           <p>A transcrição completa aparece aqui com horários, e você pode baixar em .srt, .txt ou .md.</p>
         </div>
       </section>
@@ -175,6 +176,13 @@
         <div class="history-list" id="historyList"></div>
       </section>
     </main>
+  </div>
+  <div class="drop-overlay" id="dropOverlay" hidden>
+    <div class="drop-box">
+      <div class="drop-icon">↥</div>
+      <strong>Solte o arquivo para transcrever</strong>
+      <span>Vídeo ou áudio</span>
+    </div>
   </div>
   <div class="toast" id="toast" hidden></div>
   <script src="app.js"></script>

@@ -6,7 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 
 const repo = 'night02/transcreve';
-const gh = process.env.GH_PATH || 'C:\\Program Files\\GitHub CLI\\gh.exe';
+const windowsGh = 'C:\\Program Files\\GitHub CLI\\gh.exe';
+const gh = process.env.GH_PATH
+  || (process.platform === 'win32' && fs.existsSync(windowsGh) ? windowsGh : 'gh');
 const root = path.resolve(__dirname, '..');
 const version = process.argv[2]
   || JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;

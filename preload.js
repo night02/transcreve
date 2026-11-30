@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const listen = (channel) => (callback) => {
   const handler = (_event, payload) => callback(payload);
@@ -9,7 +9,12 @@ const listen = (channel) => (callback) => {
 };
 
 contextBridge.exposeInMainWorld('api', {
-  start: (url, options) => ipcRenderer.invoke('transcribe:start', { url, options }),
+  start: (source, options) => ipcRenderer.invoke('transcribe:start', {
+    source: typeof source === 'string' ? { type: 'url', value: source } : source,
+    options,
+  }),
+  selectFile: () => ipcRenderer.invoke('file:select'),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   cancel: (id) => ipcRenderer.invoke('transcribe:cancel', id),
   listJobs: () => ipcRenderer.invoke('jobs:list'),
   getJob: (id) => ipcRenderer.invoke('jobs:get', id),

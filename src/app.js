@@ -7,6 +7,7 @@ const state = {
   currentJob: null,
   segments: [],
   busy: false,
+  selectedFile: null,
 };
 
 function toast(message, duration = 3500) {
@@ -22,26 +23,25 @@ let updateReady = false;
 function handleUpdater(payload) {
   const button = $('updateButton');
   const label = $('updateLabel');
+  button.hidden = false;
   button.classList.remove('update-ready');
   updateReady = false;
 
   if (payload.status === 'available') {
-    button.hidden = false;
     label.textContent = `Baixando v${payload.version}...`;
   } else if (payload.status === 'downloading') {
-    button.hidden = false;
     label.textContent = `Baixando atualização... ${payload.percent || 0}%`;
   } else if (payload.status === 'ready') {
-    button.hidden = false;
     button.classList.add('update-ready');
     label.textContent = `Reiniciar e instalar v${payload.version}`;
     updateReady = true;
     toast(`Atualização v${payload.version} pronta para instalar.`, 8000);
   } else if (payload.status === 'error') {
-    button.hidden = false;
     label.textContent = 'Tentar atualizar novamente';
+  } else if (payload.status === 'checking') {
+    label.textContent = 'Verificando atualizações...';
   } else {
-    button.hidden = true;
+    label.textContent = 'Verificar atualizações';
   }
 }
 
@@ -53,7 +53,7 @@ function setView(name) {
   $('view-history').hidden = name !== 'history';
   $('viewTitle').textContent = name === 'new' ? 'Nova transcrição' : 'Histórico';
   $('viewSubtitle').textContent = name === 'new'
-    ? 'Cole o link de um vídeo e receba a transcrição completa.'
+    ? 'Cole um link ou solte um arquivo e receba a transcrição completa.'
     : 'Todas as transcrições feitas neste computador.';
   $('topActions').innerHTML = '';
 }
@@ -128,7 +128,8 @@ async function refreshHistory() {
     const title = document.createElement('strong');
     title.textContent = job.title || job.url;
     const subtitle = document.createElement('small');
-    subtitle.textContent = `${new Date(job.createdAt).toLocaleString('pt-BR')} — ${job.url}`;
+    const source = job.sourceType === 'file' ? `arquivo: ${job.url}` : job.url;
+    subtitle.textContent = `${new Date(job.createdAt).toLocaleString('pt-BR')} — ${source}`;
     info.append(title, subtitle);
     const status = document.createElement('span');
     status.className = `status ${job.status}`;
@@ -280,10 +281,12 @@ function handleProgress(payload) {
 async function startTranscription(event) {
   event.preventDefault();
   if (state.busy) return;
-  const url = $('url').value.trim();
+  const source = state.selectedFile
+    ? { type: 'file', path: state.selectedFile }
+    : { type: 'url', value: $('url').value.trim() };
   $('formError').hidden = true;
-  if (!url) {
-    $('formError').textContent = 'Cole um link de vídeo para continuar.';
+  if (!source.path && !source.value) {
+    $('formError').textContent = 'Cole um link ou escolha um arquivo para continuar.';
     $('formError').hidden = false;
     return;
   }
@@ -294,7 +297,7 @@ async function startTranscription(event) {
   resetProgress();
 
   try {
-    const result = await window.api.start(url, readSettings());
+    const result = await window.api.start(source, readSettings());
     if (result.error) {
       $('formError').textContent = result.error;
       $('formError').hidden = false;
@@ -327,6 +330,56 @@ async function download(kind) {
   else if (!result.canceled) toast(`Salvo em ${result.path}`);
 }
 
+function useLocalFile(filePath) {
+  if (!filePath) return;
+  state.selectedFile = filePath;
+  $('url').value = filePath;
+  $('formError').hidden = true;
+  toast(`Arquivo selecionado: ${filePath.split(/[\\/]/).pop()}`);
+}
+
+async function chooseFile() {
+  const file = await window.api.selectFile();
+  if (file) useLocalFile(file);
+}
+
+function setupDropZone() {
+  const overlay = $('dropOverlay');
+  let depth = 0;
+  const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files');
+
+  document.addEventListener('dragenter', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    depth += 1;
+    overlay.hidden = false;
+  });
+  document.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', (event) => {
+    if (!hasFiles(event)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) overlay.hidden = true;
+  });
+  document.addEventListener('drop', (event) => {
+    event.preventDefault();
+    depth = 0;
+    overlay.hidden = true;
+    const file = event.dataTransfer.files && event.dataTransfer.files[0];
+    if (!file) return;
+    const filePath = window.api.getPathForFile(file);
+    if (filePath) useLocalFile(filePath);
+    else toast('Não foi possível localizar o arquivo solto.', 6000);
+  });
+  window.addEventListener('dragend', () => {
+    depth = 0;
+    overlay.hidden = true;
+  });
+}
+
 async function init() {
   state.settings = await window.api.getSettings();
   populateSettings(state.settings);
@@ -350,6 +403,8 @@ async function init() {
     toast('Verificando atualizações...');
     const result = await window.api.checkUpdates();
     if (result && result.error) toast(result.error, 6000);
+    else if (result && result.status === 'dev') toast('Atualizações funcionam apenas no instalador.');
+    else if (result && result.status === 'ok') toast('Verificação concluída.');
   });
   window.api.onUpdaterStatus(handleUpdater);
   $('saveSettings').addEventListener('click', async () => {
@@ -357,10 +412,13 @@ async function init() {
     toast('Configurações salvas.');
     await checkTools();
   });
+  $('url').addEventListener('input', () => { state.selectedFile = null; });
   $('url').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') startTranscription(event);
   });
+  $('fileButton').addEventListener('click', chooseFile);
   $('submit').addEventListener('click', startTranscription);
+  setupDropZone();
   $('cancelButton').addEventListener('click', async () => {
     if (!state.currentJob) return;
     await window.api.cancel(state.currentJob.id);

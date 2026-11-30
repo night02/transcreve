@@ -12,7 +12,8 @@ const { autoUpdater } = require('electron-updater');
 
 const {
   ensureDir, readJson, writeJson, createCancelToken, makeLineReader,
-  pythonBin, setPythonBin, ffmpegBin, openCodeBin, which, formatDuration,
+  runtimePath, pythonBin, setPythonBin, ffmpegBin, openCodeBin, which,
+  formatDuration,
 } = require('./lib/util');
 const { fetchTitle, downloadAudio } = require('./lib/ytdlp');
 const { convertToWav } = require('./lib/audio');
@@ -95,7 +96,7 @@ function ensurePythonRuntime(onMessage = () => {}) {
     const marker = path.join(base, 'venv-ok');
     const requirementsHash = crypto
       .createHash('sha256')
-      .update(fs.readFileSync(path.join(appDir, 'requirements.txt')))
+      .update(fs.readFileSync(runtimePath(appDir, 'requirements.txt')))
       .digest('hex');
     if (fs.existsSync(executable) && fs.existsSync(marker)
       && fs.readFileSync(marker, 'utf8').trim() === requirementsHash) {
@@ -112,7 +113,7 @@ function ensurePythonRuntime(onMessage = () => {}) {
     onMessage('Instalando faster-whisper e yt-dlp...');
     await runSetupCommand(
       executable,
-      ['-m', 'pip', 'install', '-r', path.join(appDir, 'requirements.txt')],
+      ['-m', 'pip', 'install', '-r', runtimePath(appDir, 'requirements.txt')],
       onMessage,
     );
     fs.writeFileSync(marker, requirementsHash);
@@ -151,6 +152,10 @@ function setupAutoUpdater() {
       send('updater:status', { status: 'error', message: error.message });
     });
   }, 4000);
+
+  setInterval(() => {
+    autoUpdater.checkForUpdates().catch(() => { /* silencioso; checagem manual dá feedback */ });
+  }, 6 * 60 * 60 * 1000);
 }
 
 function send(channel, payload) {
@@ -175,7 +180,7 @@ function publicJob(job) {
   return { ...job, dir: undefined };
 }
 
-async function runJob(job, url, token) {
+async function runJob(job, source, token) {
   const options = job.options;
   const dir = path.join(jobsDir, job.id);
   ensureDir(dir);
@@ -183,21 +188,30 @@ async function runJob(job, url, token) {
 
   try {
     await ensurePythonRuntime((message) => progress(job.id, 'title', { percent: 2, message }));
-    progress(job.id, 'title', { percent: 3, message: 'Buscando informações do vídeo...' });
-    try {
-      const title = await fetchTitle(appDir, url, token);
-      if (title && title !== url) job.title = title;
-    } catch { /* título é opcional */ }
 
-    progress(job.id, 'download', { percent: 8, message: 'Baixando o áudio do vídeo...' });
-    const audio = await downloadAudio(
-      { appDir, url, outDir: dir, browserCookies: options.browserCookies },
-      (event) => progress(job.id, 'download', {
-        message: event.message,
-        percent: 8 + Math.round((event.percent || 0) * 0.27),
-      }),
-      token,
-    );
+    let audio;
+    if (source.type === 'file') {
+      progress(job.id, 'title', { percent: 5, message: 'Usando arquivo local...' });
+      job.title = path.basename(source.path);
+      audio = source.path;
+      progress(job.id, 'download', { percent: 35, message: 'Arquivo local pronto.' });
+    } else {
+      progress(job.id, 'title', { percent: 3, message: 'Buscando informações do vídeo...' });
+      try {
+        const title = await fetchTitle(appDir, source.url, token);
+        if (title && title !== source.url) job.title = title;
+      } catch { /* título é opcional */ }
+
+      progress(job.id, 'download', { percent: 8, message: 'Baixando o áudio do vídeo...' });
+      audio = await downloadAudio(
+        { appDir, url: source.url, outDir: dir, browserCookies: options.browserCookies },
+        (event) => progress(job.id, 'download', {
+          message: event.message,
+          percent: 8 + Math.round((event.percent || 0) * 0.27),
+        }),
+        token,
+      );
+    }
 
     progress(job.id, 'convert', { percent: 38, message: 'Preparando o áudio...' });
     const wav = path.join(dir, 'audio.wav');
@@ -277,7 +291,8 @@ async function runJob(job, url, token) {
     fs.writeFileSync(files.md, toMarkdown(job, segments, meta), 'utf8');
 
     if (!options.keepAudio) {
-      for (const file of [wav, audio]) {
+      const temporary = source.type === 'file' ? [wav] : [wav, audio];
+      for (const file of temporary) {
         try { fs.rmSync(file, { force: true }); } catch { /* ignorar */ }
       }
     }
@@ -303,19 +318,40 @@ async function runJob(job, url, token) {
   }
 }
 
-ipcMain.handle('transcribe:start', async (_event, { url, options = {} }) => {
-  let parsed;
-  try {
-    parsed = new URL(String(url || '').trim());
-    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocolo inválido');
-  } catch {
-    return { error: 'Informe uma URL válida, começando com http:// ou https://' };
+ipcMain.handle('transcribe:start', async (_event, { source, url, options = {} }) => {
+  let normalized;
+  if (source && source.type === 'file') {
+    const filePath = String(source.path || '').trim();
+    if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      return { error: 'Arquivo não encontrado.' };
+    }
+    normalized = { type: 'file', path: filePath };
+  } else {
+    const raw = String((source && source.value) || url || '')
+      .trim()
+      .replace(/^["']|["']$/g, '');
+    if (!raw) return { error: 'Informe uma URL ou um arquivo local.' };
+
+    let parsed;
+    try {
+      parsed = new URL(raw);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocolo inválido');
+      normalized = { type: 'url', url: parsed.toString() };
+    } catch {
+      const candidate = path.resolve(raw);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        normalized = { type: 'file', path: candidate };
+      } else {
+        return { error: 'Informe uma URL válida, um caminho de arquivo existente ou escolha um arquivo local.' };
+      }
+    }
   }
 
   const job = {
     id: crypto.randomUUID().slice(0, 8),
-    url: parsed.toString(),
-    title: parsed.hostname,
+    sourceType: normalized.type,
+    url: normalized.type === 'file' ? normalized.path : normalized.url,
+    title: normalized.type === 'file' ? path.basename(normalized.path) : new URL(normalized.url).hostname,
     status: 'running',
     createdAt: new Date().toISOString(),
     options: { ...settings, ...options },
@@ -327,8 +363,28 @@ ipcMain.handle('transcribe:start', async (_event, { url, options = {} }) => {
 
   const token = createCancelToken();
   active.set(job.id, token);
-  runJob(job, job.url, token);
+  runJob(job, normalized, token);
   return { job: publicJob(job) };
+});
+
+ipcMain.handle('file:select', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Escolher vídeo ou áudio',
+    properties: ['openFile'],
+    filters: [
+      {
+        name: 'Vídeos e áudios',
+        extensions: [
+          'mp4', 'mkv', 'webm', 'mov', 'avi', 'm4v', 'wmv', 'flv',
+          'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma',
+        ],
+      },
+      { name: 'Todos os arquivos', extensions: ['*'] },
+    ],
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  const file = result.filePaths[0];
+  return fs.existsSync(file) ? file : null;
 });
 
 ipcMain.handle('transcribe:cancel', async (_event, id) => {

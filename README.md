@@ -1,6 +1,6 @@
 # Transcreve
 
-Aplicativo desktop (Electron) que pega o link de um vídeo de qualquer plataforma compatível com `yt-dlp`, baixa o áudio, transcreve com **faster-whisper** na sua máquina e usa a **IA do OpenCode** para corrigir pontuação e erros de reconhecimento. Entrega texto completo com horários e arquivos `.srt`, `.txt`, `.md` e `.json`.
+Aplicativo desktop (Electron) que recebe um link de vídeo (via `yt-dlp`) **ou um arquivo local de vídeo/áudio**, transcreve com **faster-whisper** na sua máquina e usa a **IA do OpenCode** para corrigir pontuação e erros de reconhecimento. Entrega texto completo com horários e arquivos `.srt`, `.txt`, `.md` e `.json`.
 
 ## Como rodar
 
@@ -22,7 +22,7 @@ Na primeira transcrição o Whisper baixa o modelo escolhido (~150 MB no `base`,
 
 ## Como funciona
 
-1. `yt-dlp` baixa o melhor áudio do link (funciona em centenas de sites; sites com login podem exigir cookies do navegador nas configurações).
+1. A fonte é um link (`yt-dlp`, centenas de sites; sites com login podem exigir cookies) ou um arquivo escolhido/arrastado para a janela.
 2. `ffmpeg` converte o áudio para WAV 16 kHz mono.
 3. `faster-whisper` gera os trechos com `start`, `end` e texto.
 4. O CLI do OpenCode (`opencode run --standalone --archived`) refina o texto em lotes, sem mexer nos horários.
@@ -51,9 +51,21 @@ npm run release       # gera e publica no GitHub Releases (requer GH_TOKEN)
 npm run release:full  # publica e finaliza o release automaticamente
 ```
 
-O instalador é NSIS (x64). O `electron-updater` verifica o GitHub Releases ao abrir o app, baixa a atualização em segundo plano e mostra um botão na barra lateral para reiniciar e instalar. A publicação usa o remote `origin` do repositório para descobrir `owner/repo`. O script `scripts/finalize-release.js` publica o rascunho correto e anexa o `.blockmap` (o electron-builder às vezes cria dois rascunhos).
+O instalador é NSIS (x64). O `electron-updater` verifica o GitHub Releases ao abrir o app, a cada 6 horas, ou quando você clica em **Verificar atualizações** na barra lateral. Ele baixa em segundo plano e o botão muda para **Reiniciar e instalar vX**. A instalação é silenciosa. O pacote usa `asar`, com `python/` e `requirements.txt` desempacotados porque o interpretador Python precisa de arquivos reais em disco, compressão máxima e apenas os idiomas `en-US`/`pt-BR` do Electron. O script `scripts/finalize-release.js` publica o rascunho correto e anexa o `.blockmap` (o electron-builder às vezes cria dois rascunhos).
 
 No primeiro uso do instalador, o app cria um venv em `%APPDATA%\transcreve\runtime\venv` e instala `faster-whisper`, `yt-dlp` e `av` de `requirements.txt`. Por isso o Python 3.10+ precisa estar no PATH da máquina.
+
+## CI
+
+- `.github/workflows/checks.yml`: checa sintaxe de JS e Python em pushes e PRs.
+- `.github/workflows/release.yml`: ao receber uma tag `v*` (ou disparo manual), instala as dependências, gera o `.exe`, publica o release e anexa os assets.
+
+Para lançar uma versão:
+
+```bat
+npm version patch
+git push origin main --follow-tags
+```
 
 ## Estrutura
 

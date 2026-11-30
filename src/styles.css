@@ -91,6 +91,8 @@ button { cursor: pointer; }
 .input-card { padding: 24px; }
 .field-label { display: block; font-weight: 600; margin-bottom: 10px; }
 .input-row { display: flex; gap: 10px; }
+.input-row > input { flex: 1; }
+.input-row > .btn { flex: 0 0 auto; }
 
 input[type="url"], input[type="search"], input[type="text"], select {
   background: #0c1219;
@@ -193,8 +195,24 @@ input[type="url"], input[type="search"] { width: 100%; }
 .status.error { background: rgba(255,107,107,.12); color: var(--danger); }
 .status.running { background: rgba(124,156,255,.12); color: #9db4ff; }
 
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(6, 10, 15, .82);
+  backdrop-filter: blur(3px);
+}
+.drop-box {
+  width: min(520px, 80vw); padding: 48px 32px;
+  border: 2px dashed var(--accent); border-radius: 16px;
+  background: rgba(61,220,151,.06);
+  text-align: center; display: grid; gap: 10px;
+}
+.drop-box strong { font-size: 18px; }
+.drop-box span { color: var(--muted); font-size: 13px; }
+.drop-icon { font-size: 42px; color: var(--accent); }
+
 .toast {
-  position: fixed; bottom: 24px; right: 24px; z-index: 10;
+  position: fixed; bottom: 24px; right: 24px; z-index: 30;
   background: var(--panel-2); border: 1px solid var(--border);
   border-radius: 9px; padding: 12px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.4);
   max-width: 380px;
