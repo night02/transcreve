@@ -20,10 +20,12 @@ const {
   runtimePath, pythonBin, setPythonBin, ffmpegBin, findPython, openCodeBin, which,
   formatDuration,
 } = require('./lib/util');
-const { fetchTitle, downloadAudio } = require('./lib/ytdlp');
-const { convertToWav } = require('./lib/audio');
-const { transcribeWithWhisper, transcribeLongAudio } = require('./lib/whisper');
-const { refineWithAI, translateWithAI } = require('./lib/ai');
+const { downloadAudio } = require('./lib/ytdlp');
+const { convertToWav, probeAudioFormat } = require('./lib/audio');
+const { transcribeLongAudio } = require('./lib/whisper');
+const {
+  refineWithAI, translateWithAI, refineAndTranslateWithAI,
+} = require('./lib/ai');
 const { toSrt, toTxt, toMarkdown } = require('./lib/output');
 
 const appDir = __dirname;
@@ -32,10 +34,12 @@ const jobsDir = path.join(dataDir, 'jobs');
 const modelsDir = path.join(dataDir, 'models');
 const jobsFile = path.join(dataDir, 'jobs.json');
 const settingsFile = path.join(dataDir, 'settings.json');
+const aiCacheFile = path.join(dataDir, 'ai-cache.json');
 
 const DEFAULT_SETTINGS = {
   whisperModel: 'small',
   language: 'pt',
+  beamSize: 2,
   aiEnabled: true,
   aiModel: 'opencode/big-pickle',
   browserCookies: 'none',
@@ -53,6 +57,7 @@ const DEFAULT_SETTINGS = {
 let settings = { ...DEFAULT_SETTINGS, ...readJson(settingsFile, {}) };
 let jobs = readJson(jobsFile, []);
 let mainWindow = null;
+let checkCache = null;
 const active = new Map();
 const execFileAsync = promisify(execFile);
 
@@ -217,6 +222,16 @@ function assignSpeakers(segments, enabled) {
 }
 
 function cleanupJobs() {
+  let removed = 0;
+
+  // Arquivos intermediários não são necessários depois da conclusão do job.
+  for (const job of jobs) {
+    if (active.has(job.id)) continue;
+    const dir = path.join(jobsDir, job.id);
+    try { fs.rmSync(path.join(dir, 'segments.raw.json'), { force: true }); } catch { /* ignorar */ }
+    try { fs.rmSync(path.join(dir, 'chunks'), { recursive: true, force: true }); } catch { /* ignorar */ }
+  }
+
   const retentionDays = Number(settings.retentionDays) || 0;
   const maxJobs = Number(settings.maxJobs) || 0;
   if (!retentionDays && !maxJobs) return 0;
@@ -242,7 +257,8 @@ function cleanupJobs() {
   }
   jobs = jobs.filter((job) => !removable.has(job.id));
   persistJobs();
-  return removable.size;
+  removed = removable.size;
+  return removed;
 }
 
 function registerMediaProtocol() {
@@ -277,14 +293,8 @@ async function runJob(job, source, token) {
       audio = source.path;
       progress(job.id, 'download', { percent: 35, message: 'Arquivo local pronto.' });
     } else {
-      progress(job.id, 'title', { percent: 3, message: 'Buscando informações do vídeo...' });
-      try {
-        const title = await fetchTitle(appDir, source.url, token);
-        if (title && title !== source.url) job.title = title;
-      } catch { /* título é opcional */ }
-
       progress(job.id, 'download', { percent: 8, message: 'Baixando o áudio do vídeo...' });
-      audio = await downloadAudio(
+      const downloaded = await downloadAudio(
         { appDir, url: source.url, outDir: dir, browserCookies: options.browserCookies },
         (event) => progress(job.id, 'download', {
           message: event.message,
@@ -292,16 +302,36 @@ async function runJob(job, source, token) {
         }),
         token,
       );
+      audio = downloaded.audio;
+      if (downloaded.title && downloaded.title !== source.url) job.title = downloaded.title;
     }
 
     job.files.audio = audio;
     progress(job.id, 'convert', { percent: 38, message: 'Preparando o áudio...' });
-    const wav = path.join(dir, 'audio.wav');
-    await convertToWav(
-      { ffmpegPath: options.ffmpegPath, input: audio, output: wav },
-      (message) => progress(job.id, 'convert', { percent: 40, message }),
+
+    // Áudio que já está em PCM 16 bits / 16 kHz / mono não precisa de nova conversão.
+    const format = await probeAudioFormat(
+      { ffmpegPath: options.ffmpegPath, input: audio },
       token,
-    );
+    ).catch(() => null);
+    const alreadyReady = format
+      && format.codec === 'pcm_s16le'
+      && format.sampleRate === 16000
+      && format.channels === 1;
+
+    let wav = audio;
+    let converted = false;
+    if (!alreadyReady) {
+      wav = path.join(dir, 'audio.wav');
+      await convertToWav(
+        { ffmpegPath: options.ffmpegPath, input: audio, output: wav },
+        (message) => progress(job.id, 'convert', { percent: 40, message }),
+        token,
+      );
+      converted = true;
+    } else {
+      progress(job.id, 'convert', { percent: 40, message: 'Áudio já está no formato ideal.' });
+    }
 
     progress(job.id, 'whisper', { percent: 42, message: 'Transcrevendo com Whisper...' });
     const rawPath = path.join(dir, 'segments.raw.json');
@@ -317,6 +347,7 @@ async function runJob(job, source, token) {
         computeType: 'auto',
         ffmpegPath: options.ffmpegPath,
         chunkSeconds: Number(options.chunkMinutes) > 0 ? Number(options.chunkMinutes) * 60 : 0,
+        beamSize: options.beamSize,
       },
       (event) => progress(job.id, 'whisper', {
         message: event.message,
@@ -333,50 +364,57 @@ async function runJob(job, source, token) {
     const originalSegments = raw.segments.map(({ i, start, end, text }) => ({ i, start, end, text }));
     let segments = originalSegments.map((segment) => ({ ...segment }));
 
-    if (options.aiEnabled && segments.length) {
-      const corrected = await refineWithAI(
-        {
-          appDir,
-          segments,
-          model: options.aiModel,
-          opencodePath: options.opencodePath,
-        },
-        (event) => progress(job.id, 'ai', {
-          message: event.message,
-          percent: 80 + Math.round(((event.current - 1) / event.total) * 10),
-          log: event.log,
-        }),
+    const aiBase = {
+      appDir,
+      segments,
+      model: options.aiModel,
+      opencodePath: options.opencodePath,
+      cacheFile: aiCacheFile,
+    };
+    const aiProgress = (from, span) => (event) => progress(job.id, 'ai', {
+      message: event.message,
+      percent: from + (event.total
+        ? Math.round(((event.current - 1) / event.total) * span)
+        : 0),
+      log: event.log,
+    });
+
+    if (options.aiEnabled && options.translateTo && segments.length) {
+      // Uma única chamada por lote corrige e traduz, reduzindo requisições à IA.
+      const result = await refineAndTranslateWithAI(
+        { ...aiBase, language: options.translateTo },
+        aiProgress(80, 16),
         token,
       );
       segments = segments.map((segment) => ({
         ...segment,
-        text: corrected[segment.i] || segment.text,
+        text: result.corrected[segment.i] || segment.text,
+        translatedText: result.translated[segment.i] || result.corrected[segment.i] || segment.text,
       }));
+    } else {
+      if (options.aiEnabled && segments.length) {
+        const corrected = await refineWithAI(aiBase, aiProgress(80, 10), token);
+        segments = segments.map((segment) => ({
+          ...segment,
+          text: corrected[segment.i] || segment.text,
+        }));
+      }
+
+      if (options.translateTo && segments.length) {
+        const translated = await translateWithAI(
+          { ...aiBase, language: options.translateTo },
+          aiProgress(90, 6),
+          token,
+        );
+        segments = segments.map((segment) => ({
+          ...segment,
+          translatedText: translated[segment.i] || segment.text,
+        }));
+      }
     }
 
+    // No caminho combinado os falantes ainda não tinham sido atribuídos.
     segments = assignSpeakers(segments, options.diarize);
-
-    if (options.translateTo && segments.length) {
-      const translated = await translateWithAI(
-        {
-          appDir,
-          segments,
-          language: options.translateTo,
-          model: options.aiModel,
-          opencodePath: options.opencodePath,
-        },
-        (event) => progress(job.id, 'ai', {
-          message: event.message,
-          percent: 90 + Math.round(((event.current - 1) / event.total) * 6),
-          log: event.log,
-        }),
-        token,
-      );
-      segments = segments.map((segment) => ({
-        ...segment,
-        translatedText: translated[segment.i] || segment.text,
-      }));
-    }
 
     progress(job.id, 'files', { percent: 97, message: 'Gerando arquivos...' });
     const files = {
@@ -412,7 +450,11 @@ async function runJob(job, source, token) {
       fs.writeFileSync(files.translatedMd, toMarkdown(job, segments, meta, { useTranslated: true }), 'utf8');
     }
 
-    try { fs.rmSync(wav, { force: true }); } catch { /* ignorar */ }
+    // O bruto foi consolidado em segments.original.json; não precisa ocupar disco.
+    try { fs.rmSync(rawPath, { force: true }); } catch { /* ignorar */ }
+    if (converted) {
+      try { fs.rmSync(wav, { force: true }); } catch { /* ignorar */ }
+    }
     if (!options.keepAudio && source.type === 'url') {
       try { fs.rmSync(audio, { force: true }); } catch { /* ignorar */ }
       job.files.audio = null;
@@ -603,6 +645,7 @@ ipcMain.handle('settings:get', async () => settings);
 ipcMain.handle('settings:set', async (_event, next) => {
   settings = { ...settings, ...next };
   writeJson(settingsFile, settings);
+  checkCache = null;
   cleanupJobs();
   return settings;
 });
@@ -617,7 +660,10 @@ ipcMain.handle('app:info', async () => ({
   versions: { electron: process.versions.electron, node: process.versions.node },
 }));
 
-ipcMain.handle('app:check', async () => {
+ipcMain.handle('app:check', async (_event, { force = false } = {}) => {
+  const now = Date.now();
+  if (!force && checkCache && now - checkCache.at < 30000) return checkCache.value;
+
   let runtimeReady = false;
   try {
     await ensurePythonRuntime();
@@ -626,7 +672,7 @@ ipcMain.handle('app:check', async () => {
   const python = pythonBin(appDir);
   const dependencies = runtimeReady ? await pythonDependenciesOk(python) : false;
   const binary = openCodeBin(settings.opencodePath);
-  return {
+  const value = {
     python: runtimeReady && fs.existsSync(python),
     fasterWhisper: dependencies,
     ytdlp: dependencies,
@@ -634,6 +680,8 @@ ipcMain.handle('app:check', async () => {
     opencode: fs.existsSync(binary.command)
       || Boolean(which('opencode')) || Boolean(which('opencode.cmd')),
   };
+  checkCache = { at: now, value };
+  return value;
 });
 
 ipcMain.handle('app:diagnostics', async () => {
@@ -668,6 +716,7 @@ ipcMain.handle('app:diagnostics', async () => {
     settings: {
       whisperModel: settings.whisperModel,
       language: settings.language,
+      beamSize: settings.beamSize,
       aiEnabled: settings.aiEnabled,
       aiModel: settings.aiModel,
       translateTo: settings.translateTo,
@@ -679,6 +728,8 @@ ipcMain.handle('app:diagnostics', async () => {
     },
   };
 });
+
+ipcMain.handle('app:cleanup', async () => cleanupJobs());
 
 ipcMain.handle('updater:check', async () => {
   if (!app.isPackaged) return { status: 'dev' };

@@ -135,7 +135,7 @@ function wordDiff(original, corrected) {
 
 function populateSettings(settings) {
   const fields = [
-    'whisperModel', 'language', 'aiModel', 'browserCookies',
+    'whisperModel', 'beamSize', 'language', 'aiModel', 'browserCookies',
     'aiEnabled', 'diarize', 'translateTo', 'chunkMinutes',
     'retentionDays', 'maxJobs', 'keepAudio', 'ffmpegPath', 'opencodePath',
   ];
@@ -150,6 +150,7 @@ function populateSettings(settings) {
 function readSettings() {
   return {
     whisperModel: $('whisperModel').value,
+    beamSize: Number($('beamSize').value) || 2,
     language: $('language').value,
     aiModel: $('aiModel').value,
     browserCookies: $('browserCookies').value,
@@ -165,9 +166,9 @@ function readSettings() {
   };
 }
 
-async function checkTools() {
+async function checkTools(force = false) {
   const info = await window.api.getInfo();
-  const check = await window.api.checkTools();
+  const check = await window.api.checkTools(force);
   const items = [
     `Python: ${check.python ? 'ok' : 'faltando'}`,
     `Whisper: ${check.fasterWhisper ? 'ok' : 'faltando'}`,
@@ -259,88 +260,112 @@ async function refreshHistory() {
   }
 }
 
+const RENDER_BATCH = 150;
+let renderToken = 0;
+
+function createSegmentRow(segment) {
+  const row = document.createElement('div');
+  row.className = 'segment';
+  row.dataset.i = String(segment.i);
+  row.dataset.start = String(segment.start);
+  row.dataset.end = String(segment.end);
+
+  const play = document.createElement('button');
+  play.className = 'play-segment';
+  play.textContent = '▶';
+  play.title = 'Ouvir a partir deste trecho';
+  play.addEventListener('click', () => {
+    const player = $('player');
+    if (!player.src) {
+      toast('Áudio indisponível. Ative "Manter áudio" nas configurações.', 6000);
+      return;
+    }
+    player.currentTime = Number(segment.start) || 0;
+    player.play().catch(() => toast('Não foi possível reproduzir o áudio.'));
+  });
+
+  const time = document.createElement('span');
+  time.className = 'time';
+  time.textContent = formatShortTime(segment.start);
+  time.title = 'Clique para copiar o horário';
+  time.addEventListener('click', async () => {
+    await window.api.writeClipboard(`${formatShortTime(segment.start)} `);
+    toast('Horário copiado.');
+  });
+
+  const startInput = document.createElement('input');
+  startInput.className = 'seg-time seg-start';
+  startInput.value = formatTimeInput(segment.start);
+  startInput.title = 'Início do trecho';
+  startInput.addEventListener('change', () => {
+    row.dataset.start = String(parseTimeInput(startInput.value));
+  });
+
+  const endInput = document.createElement('input');
+  endInput.className = 'seg-time seg-end';
+  endInput.value = formatTimeInput(segment.end);
+  endInput.title = 'Fim do trecho';
+  endInput.addEventListener('change', () => {
+    row.dataset.end = String(parseTimeInput(endInput.value));
+  });
+
+  const speaker = document.createElement('span');
+  speaker.className = 'speaker';
+  speaker.textContent = segment.speaker || '';
+
+  const text = document.createElement('div');
+  text.className = 'text';
+  text.contentEditable = 'true';
+  text.spellcheck = true;
+  text.textContent = state.translatedView && segment.translatedText
+    ? segment.translatedText
+    : (segment.text || '');
+
+  row.append(play, time, startInput, endInput, speaker, text);
+  return row;
+}
+
 function renderTranscript(segments) {
   const container = $('transcript');
+  const token = ++renderToken;
   container.innerHTML = '';
-  for (const segment of segments) {
-    const row = document.createElement('div');
-    row.className = 'segment';
-    row.dataset.i = String(segment.i);
-    row.dataset.start = String(segment.start);
-    row.dataset.end = String(segment.end);
+  state.segments = segments;
 
-    const play = document.createElement('button');
-    play.className = 'play-segment';
-    play.textContent = '▶';
-    play.title = 'Ouvir a partir deste trecho';
-    play.addEventListener('click', () => {
-      const player = $('player');
-      if (!player.src) {
-        toast('Áudio indisponível. Ative "Manter áudio" nas configurações.', 6000);
-        return;
+  let index = 0;
+  const appendBatch = () => {
+    if (token !== renderToken) return;
+    const fragment = document.createDocumentFragment();
+    const end = Math.min(index + RENDER_BATCH, segments.length);
+    for (; index < end; index += 1) {
+      fragment.append(createSegmentRow(segments[index]));
+    }
+    container.append(fragment);
+
+    if (index < segments.length) {
+      requestAnimationFrame(appendBatch);
+    } else {
+      applySearch($('search').value);
+      if (state.activeSegment >= 0) {
+        state.activeSegment = -1;
+        highlightCurrentSegment();
       }
-      player.currentTime = Number(segment.start) || 0;
-      player.play().catch(() => toast('Não foi possível reproduzir o áudio.'));
-    });
-
-    const time = document.createElement('span');
-    time.className = 'time';
-    time.textContent = formatShortTime(segment.start);
-    time.title = 'Clique para copiar o horário';
-    time.addEventListener('click', async () => {
-      await window.api.writeClipboard(`${formatShortTime(segment.start)} `);
-      toast('Horário copiado.');
-    });
-
-    const startInput = document.createElement('input');
-    startInput.className = 'seg-time seg-start';
-    startInput.value = formatTimeInput(segment.start);
-    startInput.title = 'Início do trecho';
-    startInput.addEventListener('change', () => {
-      row.dataset.start = String(parseTimeInput(startInput.value));
-    });
-
-    const endInput = document.createElement('input');
-    endInput.className = 'seg-time seg-end';
-    endInput.value = formatTimeInput(segment.end);
-    endInput.title = 'Fim do trecho';
-    endInput.addEventListener('change', () => {
-      row.dataset.end = String(parseTimeInput(endInput.value));
-    });
-
-    const speaker = document.createElement('span');
-    speaker.className = 'speaker';
-    speaker.textContent = segment.speaker || '';
-
-    const text = document.createElement('div');
-    text.className = 'text';
-    text.contentEditable = 'true';
-    text.spellcheck = true;
-    text.textContent = state.translatedView && segment.translatedText
-      ? segment.translatedText
-      : (segment.text || '');
-
-    row.append(play, time, startInput, endInput, speaker, text);
-    container.append(row);
-  }
-  applySearch($('search').value);
+    }
+  };
+  appendBatch();
 }
 
 function collectSegments() {
-  return Array.from($('transcript').querySelectorAll('.segment')).map((row, index) => {
-    const stored = state.segments[index] || {};
+  for (const row of $('transcript').querySelectorAll('.segment')) {
+    const index = Number(row.dataset.i);
+    const stored = state.segments[index];
+    if (!stored) continue;
     const edited = row.querySelector('.text').innerText.trim();
-    return {
-      i: Number(row.dataset.i),
-      start: parseTimeInput(row.querySelector('.seg-start').value),
-      end: parseTimeInput(row.querySelector('.seg-end').value),
-      text: state.translatedView ? (stored.text || '') : edited,
-      ...(stored.speaker ? { speaker: stored.speaker } : {}),
-      ...(state.translatedView || stored.translatedText
-        ? { translatedText: state.translatedView ? edited : stored.translatedText }
-        : {}),
-    };
-  });
+    stored.start = parseTimeInput(row.querySelector('.seg-start').value);
+    stored.end = parseTimeInput(row.querySelector('.seg-end').value);
+    if (state.translatedView) stored.translatedText = edited;
+    else stored.text = edited;
+  }
+  return state.segments;
 }
 
 async function persistEdits() {
@@ -351,14 +376,16 @@ async function persistEdits() {
 
 function applySearch(term) {
   const needle = term.trim().toLocaleLowerCase('pt-BR');
+  const container = $('transcript');
   let visible = 0;
-  for (const row of $('transcript').querySelectorAll('.segment')) {
+  for (const row of container.querySelectorAll('[data-match]')) delete row.dataset.match;
+  for (const row of container.querySelectorAll('.segment')) {
     const matches = !needle || row.textContent.toLocaleLowerCase('pt-BR').includes(needle);
     row.classList.toggle('hidden', !matches);
     if (matches) visible += 1;
   }
   $('searchCount').textContent = needle ? `${visible} trecho(s)` : '';
-  const first = $('transcript').querySelector('.segment:not(.hidden) .text');
+  const first = container.querySelector('.segment:not(.hidden) .text');
   if (first) first.dataset.match = '1';
 }
 
@@ -656,8 +683,6 @@ function setupDropZone() {
 async function init() {
   state.settings = await window.api.getSettings();
   populateSettings(state.settings);
-  await checkTools();
-  await refreshHistory();
 
   document.querySelectorAll('.nav-item[data-view]').forEach((button) => {
     button.addEventListener('click', () => setView(button.dataset.view));
@@ -667,7 +692,12 @@ async function init() {
     $('settingsPanel').open = true;
     $('settingsPanel').scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
-  $('checkTools').addEventListener('click', checkTools);
+  $('checkTools').addEventListener('click', () => checkTools(true));
+  $('cleanupButton').addEventListener('click', async () => {
+    const removed = await window.api.cleanup();
+    toast(removed ? `${removed} transcrição(ões) antiga(s) removida(s).` : 'Nada para limpar.');
+    await refreshHistory();
+  });
   $('diagnosticsButton').addEventListener('click', async () => {
     const info = await window.api.getDiagnostics();
     await window.api.writeClipboard(formatDiagnostics(info));
@@ -703,7 +733,11 @@ async function init() {
     $('cancelButton').disabled = true;
   });
 
-  $('search').addEventListener('input', (event) => applySearch(event.target.value));
+  $('search').addEventListener('input', (event) => {
+    const value = event.target.value;
+    clearTimeout($('search').timer);
+    $('search').timer = setTimeout(() => applySearch(value), 120);
+  });
   $('copyAll').addEventListener('click', async () => {
     await persistEdits();
     const text = state.segments.map((segment) => {
@@ -793,6 +827,10 @@ async function init() {
     await refreshHistory();
     advanceQueue();
   });
+
+  // Interface responde primeiro; histórico e checagem de ferramentas vêm depois.
+  refreshHistory().catch(() => {});
+  setTimeout(() => { checkTools().catch(() => {}); }, 120);
 }
 
 init().catch((error) => toast(`Erro ao iniciar: ${error.message}`, 8000));

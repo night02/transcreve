@@ -67,6 +67,14 @@
               </select>
             </label>
             <label class="field">
+              <span>Velocidade da transcrição</span>
+              <select id="beamSize">
+                <option value="1">Rápido (menos preciso)</option>
+                <option value="2">Equilibrado (recomendado)</option>
+                <option value="5">Máxima precisão (mais lento)</option>
+              </select>
+            </label>
+            <label class="field">
               <span>Idioma do vídeo</span>
               <select id="language">
                 <option value="pt">Português</option>
@@ -163,6 +171,7 @@
           <div class="settings-actions">
             <button class="btn ghost" id="saveSettings">Salvar configurações</button>
             <button class="btn ghost" id="checkTools">Verificar ferramentas</button>
+            <button class="btn ghost" id="cleanupButton">Limpar antigos</button>
           </div>
         </details>
 

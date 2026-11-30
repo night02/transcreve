@@ -23,14 +23,15 @@ Na primeira transcrição o Whisper baixa o modelo escolhido (~150 MB no `base`,
 ## Como funciona
 
 1. As fontes são links (`yt-dlp`, centenas de sites; sites com login podem exigir cookies) ou arquivos escolhidos/arrastados para a janela, um por linha, processados em fila.
-2. `ffmpeg` converte o áudio para WAV 16 kHz mono. Áudios longos podem ser divididos em blocos configuráveis.
-3. `faster-whisper` gera os trechos com `start`, `end` e texto.
-4. O CLI do OpenCode (`opencode run --standalone --archived`) refina o texto em lotes, sem mexer nos horários. A tradução também preserva índices e tempos.
+2. `ffmpeg` converte para WAV 16 kHz mono apenas quando necessário. Áudios longos podem ser divididos em blocos configuráveis; um único modelo processa todos eles.
+3. `faster-whisper` gera os trechos com `start`, `end` e texto, usando `beam_size` 2 por padrão (ajustável).
+4. O CLI do OpenCode (`opencode run --standalone --archived`) refina e traduz em lotes com até duas chamadas paralelas e cache local, sem mexer nos horários.
 5. Os arquivos finais são salvos em `%APPDATA%/transcreve/jobs/<id>/`, incluindo o texto original para conferir o **diff da IA**.
 
 ## Configurações
 
 - **Modelo Whisper:** `tiny`/`base` (rápidos), `small` (recomendado), `medium`/`large-v3` (mais precisos e lentos).
+- **Velocidade da transcrição:** equilibrado (`beam_size` 2) por padrão; rápido (1) ou máxima precisão (5).
 - **Idioma:** português por padrão; pode detectar automaticamente.
 - **Modelo da IA:** Big Pickle e outros modelos gratuitos por padrão; modelos pagos também aparecem.
 - **Cookies do navegador:** para vídeos que exigem login.
@@ -40,6 +41,14 @@ Na primeira transcrição o Whisper baixa o modelo escolhido (~150 MB no `base`,
 - **Blocos para áudios longos:** 10/15/30 minutos ou desativado.
 - **Retenção:** remove transcrições antigas por dias e/ou limita a quantidade.
 - **Manter áudio:** necessário para o player e o destaque do trecho atual; ativado por padrão.
+
+## Otimizações
+
+- Áudios longos carregam o modelo Whisper uma única vez, mesmo com vários blocos.
+- Refinamento e tradução acontecem na mesma chamada por lote quando os dois estão ativos; resultados são guardados em `%APPDATA%/transcreve/ai-cache.json` para evitar repetir falas iguais.
+- A verificação de ferramentas fica em cache por 30 segundos e acontece depois da interface responder; trechos longos são desenhados em lotes para não travar a janela.
+- O título do vídeo vem do próprio download, sem uma consulta extra ao `yt-dlp`.
+- Arquivos intermediários (`segments.raw.json`, blocos) são removidos automaticamente; o botão **Limpar antigos** força a limpeza pela retenção.
 
 ## Limitações
 
