@@ -1,6 +1,6 @@
 # Transcreve
 
-Aplicativo desktop (Electron) que recebe um link de vídeo (via `yt-dlp`) **ou um arquivo local de vídeo/áudio**, transcreve com **faster-whisper** na sua máquina e usa a **IA do OpenCode** para corrigir pontuação e erros de reconhecimento. Entrega texto completo com horários e arquivos `.srt`, `.txt`, `.md` e `.json`.
+Aplicativo desktop (Electron) que recebe links de vídeo (via `yt-dlp`) **ou arquivos locais de vídeo/áudio**, processa vários itens em fila, transcreve com **faster-whisper** na sua máquina e usa a **IA do OpenCode** para corrigir pontuação, estimar falantes e traduzir. Entrega texto completo com horários, player com destaque do trecho atual e arquivos `.srt`, `.txt`, `.md` e `.json`.
 
 ## Como rodar
 
@@ -22,11 +22,11 @@ Na primeira transcrição o Whisper baixa o modelo escolhido (~150 MB no `base`,
 
 ## Como funciona
 
-1. A fonte é um link (`yt-dlp`, centenas de sites; sites com login podem exigir cookies) ou um arquivo escolhido/arrastado para a janela.
-2. `ffmpeg` converte o áudio para WAV 16 kHz mono.
+1. As fontes são links (`yt-dlp`, centenas de sites; sites com login podem exigir cookies) ou arquivos escolhidos/arrastados para a janela, um por linha, processados em fila.
+2. `ffmpeg` converte o áudio para WAV 16 kHz mono. Áudios longos podem ser divididos em blocos configuráveis.
 3. `faster-whisper` gera os trechos com `start`, `end` e texto.
-4. O CLI do OpenCode (`opencode run --standalone --archived`) refina o texto em lotes, sem mexer nos horários.
-5. Os arquivos finais são salvos em `%APPDATA%/transcreve/jobs/<id>/`.
+4. O CLI do OpenCode (`opencode run --standalone --archived`) refina o texto em lotes, sem mexer nos horários. A tradução também preserva índices e tempos.
+5. Os arquivos finais são salvos em `%APPDATA%/transcreve/jobs/<id>/`, incluindo o texto original para conferir o **diff da IA**.
 
 ## Configurações
 
@@ -34,14 +34,19 @@ Na primeira transcrição o Whisper baixa o modelo escolhido (~150 MB no `base`,
 - **Idioma:** português por padrão; pode detectar automaticamente.
 - **Modelo da IA:** Big Pickle e outros modelos gratuitos por padrão; modelos pagos também aparecem.
 - **Cookies do navegador:** para vídeos que exigem login.
-- **Refinar com IA:** desligue se quiser só o Whisper puro.
-- **Manter áudio:** útil para depurar; por padrão o áudio é apagado depois da transcrição.
+- **Refinar com IA:** desligue se quiser só o Whisper puro. O botão **Ver diff da IA** mostra original → corrigido.
+- **Estimar falantes:** alterna `Falante 1`/`Falante 2` em pausas longas (heurística, não reconhecimento de voz).
+- **Traduzir para:** gera legendas e textos traduzidos mantendo os horários.
+- **Blocos para áudios longos:** 10/15/30 minutos ou desativado.
+- **Retenção:** remove transcrições antigas por dias e/ou limita a quantidade.
+- **Manter áudio:** necessário para o player e o destaque do trecho atual; ativado por padrão.
 
 ## Limitações
 
 - Transcrição longa em CPU pode demorar bastante (uma hora de vídeo com `small` leva vários minutos). Um modelo menor acelera bastante.
-- Vídeos sem fala, protegidos por DRM ou que exijam autenticação sem cookies podem falhar no download — o erro aparece na tela.
-- A IA corrige o texto, mas não altera os tempos gerados pelo Whisper; para acertar horários, edite os trechos na interface antes de baixar.
+- Vídeos sem fala, protegidos por DRM ou que exijam autenticação sem cookies podem falhar no download — o erro aparece na tela e a fila segue com o próximo item.
+- A IA corrige/traduz o texto, mas não altera os tempos gerados pelo Whisper; para acertar horários, edite os trechos na interface antes de baixar.
+- A diarização é uma estimativa por pausas, não identificação biométrica de falantes.
 
 ## Build, instalador e auto-update
 
@@ -53,7 +58,7 @@ npm run release:full  # publica e finaliza o release automaticamente
 
 O instalador é NSIS (x64). O `electron-updater` verifica o GitHub Releases ao abrir o app, a cada 6 horas, ou quando você clica em **Verificar atualizações** na barra lateral. Ele baixa em segundo plano e o botão muda para **Reiniciar e instalar vX**. A instalação é silenciosa. O pacote usa `asar`, com `python/` e `requirements.txt` desempacotados porque o interpretador Python precisa de arquivos reais em disco, compressão máxima e apenas os idiomas `en-US`/`pt-BR` do Electron. O script `scripts/finalize-release.js` publica o rascunho correto e anexa o `.blockmap` (o electron-builder às vezes cria dois rascunhos).
 
-No primeiro uso do instalador, o app cria um venv em `%APPDATA%\transcreve\runtime\venv` e instala `faster-whisper`, `yt-dlp` e `av` de `requirements.txt`. Por isso o Python 3.10+ precisa estar no PATH da máquina.
+No primeiro uso do instalador, o app cria um venv em `%APPDATA%\transcreve\runtime\venv` e instala `faster-whisper`, `yt-dlp` e `av` de `requirements.txt`. O Python 3.10+ precisa estar disponível (`py -3`, `python3`, `python` no PATH ou uma instalação comum do Windows). Depois disso o app usa o próprio venv. O botão **Copiar diagnóstico** na barra lateral reúne versões, caminhos e último erro para ajudar em problemas.
 
 ## CI
 
@@ -74,9 +79,9 @@ main.js                 orquestração, IPC, histórico
 preload.js              API segura para o renderer
 python/transcribe.py    worker do faster-whisper
 lib/ytdlp.js            download de áudio
-lib/audio.js            conversão com ffmpeg
-lib/whisper.js          chamada ao worker Python
-lib/ai.js               refinamento via OpenCode CLI
+lib/audio.js            conversão e corte de blocos com ffmpeg
+lib/whisper.js          chamada ao worker Python e áudios longos
+lib/ai.js               refinamento e tradução via OpenCode CLI
 lib/output.js           gerador de SRT/TXT/MD
 src/                    interface
 ```

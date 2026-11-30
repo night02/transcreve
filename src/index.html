@@ -24,6 +24,7 @@
 
       <div class="sidebar-bottom">
         <button class="nav-item" id="updateButton"><span>↻</span> <span id="updateLabel">Verificar atualizações</span></button>
+        <button class="nav-item" id="diagnosticsButton"><span>ⓘ</span> Copiar diagnóstico</button>
         <button class="nav-item" id="settingsToggle"><span>⚙</span> Configurações</button>
         <div class="health" id="health">Verificando ferramentas...</div>
       </div>
@@ -40,13 +41,15 @@
 
       <section class="view" id="view-new">
         <div class="card input-card">
-          <label class="field-label" for="url">Link do vídeo ou arquivo local</label>
+          <label class="field-label" for="url">Links ou arquivos locais (um por linha)</label>
           <div class="input-row">
-            <input id="url" type="text" spellcheck="false" placeholder="https://... ou C:\videos\palestra.mp4" autocomplete="off">
-            <button id="fileButton" class="btn ghost" title="Escolher arquivo de vídeo ou áudio">📁 Arquivo</button>
-            <button id="submit" class="btn primary">Transcrever</button>
+            <textarea id="url" rows="2" spellcheck="false" placeholder="https://youtube.com/watch?v=...&#10;C:\videos\palestra.mp4" autocomplete="off"></textarea>
+            <div class="input-buttons">
+              <button id="fileButton" class="btn ghost" title="Adicionar arquivo de vídeo ou áudio à fila">📁 Arquivo</button>
+              <button id="submit" class="btn primary">Transcrever</button>
+            </div>
           </div>
-          <p class="hint">Cole um link (YouTube, TikTok, Instagram, Vimeo, X...) ou arraste um arquivo de vídeo/áudio para a janela.</p>
+          <p class="hint">Cole vários links/arquivos, um por linha, para processar em fila. Arraste arquivos para a janela ou use Ctrl+Enter para transcrever.</p>
           <p class="error" id="formError" hidden></p>
         </div>
 
@@ -102,8 +105,51 @@
               <span>Refinar texto com IA (pontuação e erros)</span>
             </label>
             <label class="toggle-field">
-              <input type="checkbox" id="keepAudio">
-              <span>Manter arquivos de áudio baixados</span>
+              <input type="checkbox" id="diarize">
+              <span>Estimar falantes (alterna por pausas longas)</span>
+            </label>
+            <label class="field">
+              <span>Traduzir para</span>
+              <select id="translateTo">
+                <option value="">Sem tradução</option>
+                <option value="en">Inglês</option>
+                <option value="es">Espanhol</option>
+                <option value="pt">Português</option>
+                <option value="fr">Francês</option>
+                <option value="de">Alemão</option>
+                <option value="it">Italiano</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Blocos para áudios longos</span>
+              <select id="chunkMinutes">
+                <option value="0">Desativado</option>
+                <option value="10">10 minutos</option>
+                <option value="15">15 minutos (recomendado)</option>
+                <option value="30">30 minutos</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Manter histórico por</span>
+              <select id="retentionDays">
+                <option value="0">Sempre</option>
+                <option value="7">7 dias</option>
+                <option value="30">30 dias (recomendado)</option>
+                <option value="90">90 dias</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Máximo de transcrições</span>
+              <select id="maxJobs">
+                <option value="0">Sem limite</option>
+                <option value="25">25</option>
+                <option value="50">50 (recomendado)</option>
+                <option value="100">100</option>
+              </select>
+            </label>
+            <label class="toggle-field">
+              <input type="checkbox" id="keepAudio" checked>
+              <span>Manter áudio para reproduzir na linha do tempo</span>
             </label>
             <label class="field">
               <span>Caminho do ffmpeg (opcional)</span>
@@ -154,15 +200,25 @@
               <button class="btn ghost small" id="downloadSrt">.srt</button>
               <button class="btn ghost small" id="downloadTxt">.txt</button>
               <button class="btn ghost small" id="downloadMd">.md</button>
+              <button class="btn ghost small" id="downloadTranslatedSrt" hidden>traduzido .srt</button>
+              <button class="btn ghost small" id="downloadTranslatedTxt" hidden>traduzido .txt</button>
+              <button class="btn ghost small" id="downloadTranslatedMd" hidden>traduzido .md</button>
               <button class="btn ghost small" id="openFolder">Abrir pasta</button>
             </div>
           </div>
+          <div class="player-row" id="playerRow" hidden>
+            <audio id="player" controls preload="metadata"></audio>
+            <span id="playerHint">Use ▶ em cada trecho para pular até ele.</span>
+          </div>
           <div class="transcript-toolbar">
             <input type="search" id="search" placeholder="Buscar na transcrição..." autocomplete="off">
+            <button class="btn ghost small" id="viewToggle" hidden>Ver tradução</button>
+            <button class="btn ghost small" id="diffToggle" hidden>Ver diff da IA</button>
             <span id="searchCount"></span>
           </div>
+          <div class="diff-panel" id="diffPanel" hidden></div>
           <div class="transcript" id="transcript"></div>
-          <p class="hint">O texto de cada trecho pode ser editado. Os downloads usam o que estiver na tela.</p>
+          <p class="hint">Edite o texto e os horários de cada trecho. Os downloads usam o que estiver na tela.</p>
         </div>
 
         <div class="empty" id="emptyState">
